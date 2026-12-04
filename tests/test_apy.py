@@ -98,6 +98,32 @@ def test_machine_alarm_count(machine_id, expected_count):
     assert response.status_code == 200
     assert response.json()["alarm_count"] == expected_count
 
+@pytest.mark.parametrize(
+    "machine_id, expected_count",
+    [
+        (1, 2),
+        (2, 1),
+        (3, 0),
+    ]
+)
+def test_machine_alarms(machine_id, expected_count):
+    response = client.get(f"/machines/{machine_id}/alarms")
+
+    assert response.status_code == 200
+
+    alarms = response.json()
+
+    assert len(alarms) == expected_count
+    assert all(
+        alarm["machine_id"] == machine_id
+        for alarm in alarms
+    )
+
+def test_alarms_for_non_existing_machine():
+    response = client.get("/machines/999/alarms")
+
+    assert response.status_code == 404
+
 def test_created_machine_is_retrieved():
     new_machine = {
         "id": 5,
@@ -122,7 +148,7 @@ def test_created_machine_is_retrieved():
         ({"id": 5, "name": "CNC-06", "status": "stopped"}, 201),
     ]
 )
-def test_create_machine_with_invalid_data(machine_data, expected_status):
+def test_create_machine_scenarios(machine_data, expected_status):
     response = client.post("/machines", json=machine_data)
 
     assert response.status_code == expected_status

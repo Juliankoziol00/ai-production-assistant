@@ -1,13 +1,18 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.database import get_session
+from app.db_models import MachineDB
 
 
 class Machine(BaseModel):
     id: int
     name: str
-    status: str
+    status: Literal["running", "stopped", "maintenance"]
 
 class Alarm(BaseModel):
     id: int
@@ -31,7 +36,7 @@ class MachineStatusUpdate(BaseModel):
 
 ALARMS = [
     Alarm(id=101, machine_id=1,code="E01",message="Overheating"),
-    Alarm(id=102, machine_id=2,code="E02",message="ow pressure"),
+    Alarm(id=102, machine_id=2,code="E02",message="Low pressure"),
     Alarm(id=103, machine_id=1,code="E03",message="High vibration"),
 ]
 
@@ -58,7 +63,7 @@ def get_machines():
     return MACHINES
 
 @app.get("/machines/stopped",response_model=list[str])
-async def get_stopped_machines():
+def get_stopped_machines():
     stopped_machines = []
     for machine in MACHINES:
         if (machine.status == "stopped"):
@@ -66,20 +71,20 @@ async def get_stopped_machines():
     return stopped_machines
 
 @app.get("/machines/{machine_id}", response_model=Machine)
-async def read_machine(machine_id: int):
+def read_machine(machine_id: int):
     return find_machine(machine_id)
 
 @app.get("/machines/{machine_id}/alarms",response_model=list[Alarm])
-async def read_alarms(machine_id: int):
+def read_alarms(machine_id: int):
     alarms=[]
     machine= find_machine(machine_id)
     for alarm in ALARMS:
-        if (machine_id == machine.id):
+        if alarm.machine_id == machine.id:
             alarms.append(alarm)
     return alarms
 
 @app.get("/machines/{machine_id}/summary",response_model=MachineSummary)
-async def get_machine_summary(machine_id: int):
+def get_machine_summary(machine_id: int):
     summary = {}
     alarm_count = 0
     machine = find_machine(machine_id)
@@ -107,3 +112,12 @@ def update_machine_status(machine_id: int, status_update: MachineStatusUpdate):
     machine.status = status_update.status
     
     return machine
+
+@app.get("/db/machines", response_model = list[Machine])
+def get_machines_from_db(
+    session: Annotated[Session, Depends(get_session)]
+):
+    query = select(MachineDB).order_by(MachineDB.id)
+    machines = session.scalars(query).all()
+
+    return [Machine(id=machine.id,name=machine.name,status=machine.status) for machine in machines]
